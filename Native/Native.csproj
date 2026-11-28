@@ -11,7 +11,7 @@
     <PackageTags>xxHash, xxHash3, xxHash64, xxHash32, xxHash3_128</PackageTags>
   </PropertyGroup>
   <ItemGroup>
-    <Content CopyToOutputDirectory="PreserveNewest" Include="xxhash.dll" Link="xxhash.dll" Pack="true" PackagePath="runtimes/windows-x64/native/xxhash.dll" />
+    <Content CopyToOutputDirectory="PreserveNewest" Include="xxhash.dll" Link="xxhash.dll" Pack="true" PackagePath="runtimes/win-x64/native/xxhash.dll" />
     <Content CopyToOutputDirectory="PreserveNewest" Include="libxxhash.so" Link="libxxhash.so" Pack="true" PackagePath="runtimes/linux-x64/native/libxxhash.so" />
   </ItemGroup>
 </Project>

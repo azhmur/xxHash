@@ -39,31 +39,51 @@ jobs:
           # xxh_x86dispatch.c doesn't include its own header, so MSVC never marks the
           # dispatch functions dllexport; export them explicitly via the linker.
           # (GCC exports them anyway thanks to default symbol visibility.)
+          #
+          # Deterministic build: the output must depend only on the sources and toolchain,
+          # not on the time or checkout path.
           LINKER_FLAGS=""
           if [ "$RUNNER_OS" = "Linux" ]; then
             # Pin the baseline ISA. Dispatch only works if everything outside the
             # *_avx2 / *_avx512 variants is plain SSE2; a toolchain whose default -march
             # enables AVX would make the "SSE2" path and the dispatcher itself crash on
             # older CPUs. The previous build had exactly that problem.
-            export CFLAGS="-march=x86-64 -mtune=generic"   # CMake seeds CMAKE_C_FLAGS from this
+            # -ffile-prefix-map strips the checkout path from __FILE__ and any debug info.
+            export CFLAGS="-march=x86-64 -mtune=generic -ffile-prefix-map=$PWD=."   # CMake seeds CMAKE_C_FLAGS from this
+            # Build ID is a hash of the output (deterministic); pin it rather than rely on distro defaults.
+            LINKER_FLAGS="-Wl,--build-id=sha1"
+            export SOURCE_DATE_EPOCH="$(git -C external/xxHash log -1 --format=%ct)"
             gcc -Q --help=target | grep -E '^\s+-march=|^\s+-mavx2 ' || true
           fi
           if [ "$RUNNER_OS" = "Windows" ]; then
+            # -Brepro: no timestamps in object files or the PE header / debug directory
+            # (the linker replaces them with a hash of the output).
+            export CFLAGS="-Brepro"
+            LINKER_FLAGS="-Brepro"
             for f in XXH_featureTest \
                      XXH3_64bits_dispatch XXH3_64bits_withSeed_dispatch XXH3_64bits_withSecret_dispatch XXH3_64bits_update_dispatch \
                      XXH3_128bits_dispatch XXH3_128bits_withSeed_dispatch XXH3_128bits_withSecret_dispatch XXH3_128bits_update_dispatch; do
               LINKER_FLAGS="$LINKER_FLAGS -EXPORT:$f"   # '-' instead of '/' avoids MSYS path conversion
             done
           fi
-          cmake -S external/xxHash/build/cmake -B build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON \
-            -DXXHASH_BUILD_XXHSUM=OFF \
-            -DDISPATCH=ON \
-            "-DCMAKE_SHARED_LINKER_FLAGS=$LINKER_FLAGS"
-          cmake --build build --config Release
-          # On Linux libxxhash.so is a symlink chain; -L copies the real file.
-          cp -L "${{ matrix.built }}" "Native/${{ matrix.target }}"
+          build() {
+            rm -rf build
+            cmake -S external/xxHash/build/cmake -B build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DBUILD_SHARED_LIBS=ON \
+              -DXXHASH_BUILD_XXHSUM=OFF \
+              -DDISPATCH=ON \
+              "-DCMAKE_SHARED_LINKER_FLAGS=$LINKER_FLAGS"
+            cmake --build build --config Release
+            # On Linux libxxhash.so is a symlink chain; -L copies the real file.
+            cp -L "${{ matrix.built }}" "$1"
+          }
+          build "Native/${{ matrix.target }}"
+          # Reproducibility check: a clean rebuild must be byte-identical.
+          build "$RUNNER_TEMP/rebuild-${{ matrix.target }}"
+          sha256sum "Native/${{ matrix.target }}" "$RUNNER_TEMP/rebuild-${{ matrix.target }}"
+          cmp "Native/${{ matrix.target }}" "$RUNNER_TEMP/rebuild-${{ matrix.target }}" \
+            || { echo "::error::native build is not deterministic"; exit 1; }
 
       - name: Verify ISA usage (no AVX outside *_avx2 / *_avx512 functions)
         if: runner.os == 'Linux'
@@ -129,7 +149,7 @@ jobs:
           commit-message: Update native xxHash binaries to ${{ steps.version.outputs.tag }}
           title: Update native xxHash binaries to ${{ steps.version.outputs.tag }}
           body: |
-            Rebuilt `Native/xxhash.dll` (windows-x64) and `Native/libxxhash.so` (linux-x64) from the
+            Rebuilt `Native/xxhash.dll` (win-x64) and `Native/libxxhash.so` (linux-x64) from the
             `external/xxHash` submodule at `${{ steps.version.outputs.tag }}`. Managed-vs-native unit
             tests passed on both platforms against these binaries.
 

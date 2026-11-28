@@ -1,0 +1,84 @@
+name: Build and publish NuGet packages
+
+# Packs XXHash.Managed and XXHash.Native and pushes them to nuget.org.
+# Versions come from <Version> in the .csproj files; a version that already exists on
+# nuget.org is skipped, so bumping <Version> and merging to master is what publishes a release.
+# Pull requests build, test and pack only (packages are uploaded as an artifact).
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+    paths:
+      - Managed/**
+      - Native/**
+      - Directory.Build.props
+      - README.md
+      - .github/workflows/nuget.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nuget-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      # Managed-vs-native tests run against the committed Native/libxxhash.so.
+      - name: Test
+        run: dotnet test UnitTests -c Release
+
+      # ContinuousIntegrationBuild is enabled automatically on GitHub Actions (Directory.Build.props),
+      # so the packages are deterministic with normalized source paths.
+      - name: Pack
+        run: |
+          dotnet pack Managed -c Release -o packages
+          dotnet pack Native -c Release -o packages
+          ls -l packages
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: nuget   # optional: add required reviewers to this environment to gate releases
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Push to nuget.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::NUGET_API_KEY secret is not set"; exit 1
+          fi
+          dotnet nuget push "packages/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
