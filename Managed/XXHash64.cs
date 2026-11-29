@@ -12,14 +12,6 @@ namespace XXHash.Managed;
 [SkipLocalsInit]
 public static class XXHash64
 {
-    ////static xxh_u64 XXH64_round(xxh_u64 acc, xxh_u64 input)
-    ////{
-    ////    acc += input * XXH_PRIME64_2;
-    ////    acc = XXH_rotl64(acc, 31);
-    ////    acc *= XXH_PRIME64_1;
-    ////    return acc;
-    ////}
-
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private static ulong XXH64_round(ulong acc, ulong input)
     {
@@ -28,14 +20,6 @@ public static class XXHash64
         acc *= XXHashShared.XXH_PRIME64_1;
         return acc;
     }
-
-    ////static xxh_u64 XXH64_mergeRound(xxh_u64 acc, xxh_u64 val)
-    ////{
-    ////    val = XXH64_round(0, val);
-    ////    acc ^= val;
-    ////    acc = acc * XXH_PRIME64_1 + XXH_PRIME64_4;
-    ////    return acc;
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private static ulong XXH64_mergeRound(ulong acc, ulong val)
@@ -58,66 +42,11 @@ public static class XXHash64
         return XXH64(ref MemoryMarshal.GetReference(input), (nuint)input.Length, seed);
     }
 
-    ////XXH_PUBLIC_API XXH64_hash_t XXH64 (const void* input, size_t len, XXH64_hash_t seed)
-    ////{
-    ////#if 0
-    ////    /* Simple version, good for code maintenance, but unfortunately slow for small inputs */
-    ////    XXH64_state_t state;
-    ////    XXH64_reset(&state, seed);
-    ////    XXH64_update(&state, (const xxh_u8*)input, len);
-    ////    return XXH64_digest(&state);
-    ////#else
-    ////    if (XXH_FORCE_ALIGN_CHECK) {
-    ////        if ((((size_t)input) & 7)==0) {  /* Input is aligned, let's leverage the speed advantage */
-    ////            return XXH64_endian_align((const xxh_u8*)input, len, seed, XXH_aligned);
-    ////    }   }
-
-    ////    return XXH64_endian_align((const xxh_u8*)input, len, seed, XXH_unaligned);
-
-    ////#endif
-    ////}
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static ulong XXH64(ref byte input, nuint len, ulong seed)
     {
         return XXH64_endian_align(ref input, len, seed);
     }
-
-    ////XXH_FORCE_INLINE XXH_PUREF xxh_u64
-    ////XXH64_endian_align(const xxh_u8* input, size_t len, xxh_u64 seed, XXH_alignment align)
-    ////{
-    ////    xxh_u64 h64;
-    ////    if (input==NULL) XXH_ASSERT(len == 0);
-
-    ////    if (len>=32) {
-    ////        const xxh_u8* const bEnd = input + len;
-    ////        const xxh_u8* const limit = bEnd - 31;
-    ////        xxh_u64 v1 = seed + XXH_PRIME64_1 + XXH_PRIME64_2;
-    ////        xxh_u64 v2 = seed + XXH_PRIME64_2;
-    ////        xxh_u64 v3 = seed + 0;
-    ////        xxh_u64 v4 = seed - XXH_PRIME64_1;
-
-    ////        do {
-    ////            v1 = XXH64_round(v1, XXH_get64bits(input)); input+=8;
-    ////            v2 = XXH64_round(v2, XXH_get64bits(input)); input+=8;
-    ////            v3 = XXH64_round(v3, XXH_get64bits(input)); input+=8;
-    ////            v4 = XXH64_round(v4, XXH_get64bits(input)); input+=8;
-    ////        } while (input<limit);
-
-    ////        h64 = XXH_rotl64(v1, 1) + XXH_rotl64(v2, 7) + XXH_rotl64(v3, 12) + XXH_rotl64(v4, 18);
-    ////        h64 = XXH64_mergeRound(h64, v1);
-    ////        h64 = XXH64_mergeRound(h64, v2);
-    ////        h64 = XXH64_mergeRound(h64, v3);
-    ////        h64 = XXH64_mergeRound(h64, v4);
-
-    ////    } else {
-    ////        h64  = seed + XXH_PRIME64_5;
-    ////    }
-
-    ////    h64 += (xxh_u64) len;
-
-    ////    return XXH64_finalize(h64, input, len, align);
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private static ulong XXH64_endian_align(ref byte input, nuint len, ulong seed)
@@ -158,32 +87,6 @@ public static class XXHash64
 
         return XXH64_finalize(h64, ref input, len);
     }
-
-    ////static XXH_PUREF xxh_u64
-    ////XXH64_finalize(xxh_u64 h64, const xxh_u8* ptr, size_t len, XXH_alignment align)
-    ////{
-    ////    if (ptr==NULL) XXH_ASSERT(len == 0);
-    ////    len &= 31;
-    ////    while (len >= 8) {
-    ////        xxh_u64 const k1 = XXH64_round(0, XXH_get64bits(ptr));
-    ////        ptr += 8;
-    ////        h64 ^= k1;
-    ////        h64  = XXH_rotl64(h64,27) * XXH_PRIME64_1 + XXH_PRIME64_4;
-    ////        len -= 8;
-    ////    }
-    ////    if (len >= 4) {
-    ////        h64 ^= (xxh_u64)(XXH_get32bits(ptr)) * XXH_PRIME64_1;
-    ////        ptr += 4;
-    ////        h64 = XXH_rotl64(h64, 23) * XXH_PRIME64_2 + XXH_PRIME64_3;
-    ////        len -= 4;
-    ////    }
-    ////    while (len > 0) {
-    ////        h64 ^= (*ptr++) * XXH_PRIME64_5;
-    ////        h64 = XXH_rotl64(h64, 11) * XXH_PRIME64_1;
-    ////        --len;
-    ////    }
-    ////    return  XXH64_avalanche(h64);
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
     private static ulong XXH64_finalize(ulong h64, ref byte input, nuint len)

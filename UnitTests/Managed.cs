@@ -39,4 +39,33 @@ public class ManagedvsNative
             Assert.Equal(XXHash3.XXH3_128(data, seed).ToUInt128(), XXHashNative.XXHash3_128(data, seed).ToUInt128());
         }
     }
+
+    // Covers all native entry points (including the char overloads) and managed XXH64, up to inputs longer than RandomDataOneBlock.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(31)]
+    [InlineData(32)]
+    [InlineData(1000)]
+    [InlineData(4095)]
+    [InlineData(4096)]
+    [InlineData(4097)]
+    [InlineData(100_003)]
+    public void AllEntryPointsMatchNative(int length)
+    {
+        var rand = new Random(length);
+        var data = new byte[length];
+        rand.NextBytes(data);
+        var seed = (ulong)rand.NextInt64();
+
+        Assert.Equal(XXHash3.XXH3_64(data, 0), XXHashNative.XXHash3_64(data));
+        Assert.Equal(XXHash3.XXH3_64(data, seed), XXHashNative.XXHash3_64(data, seed));
+        Assert.Equal(XXHash3.XXH3_128(data, 0).ToUInt128(), XXHashNative.XXHash3_128(data).ToUInt128());
+        Assert.Equal(XXHash3.XXH3_128(data, seed).ToUInt128(), XXHashNative.XXHash3_128(data, seed).ToUInt128());
+        Assert.Equal(XXHash64.XXH64(data, seed), XXHashNative.XXHash64(data, seed));
+
+        var chars = new string((char)('a' + length % 26), length / 2);
+        Assert.Equal(XXHash3.XXH3_64(chars, seed), XXHashNative.XXHash3_64(chars, seed));
+        Assert.Equal(XXHash64.XXH64(chars, seed), XXHashNative.XXHash64(chars, seed));
+        Assert.Equal(XXHashNative.XXHash32(System.Runtime.InteropServices.MemoryMarshal.AsBytes(chars.AsSpan()), (uint)seed), XXHashNative.XXHash32(chars, (uint)seed));
+    }
 }

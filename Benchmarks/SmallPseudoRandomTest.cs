@@ -73,7 +73,7 @@ public class SmallPseudoRandomTest
         return hash;
     }
 
-    //[Benchmark(OperationsPerInvoke = itemsCount)]
+    [Benchmark(OperationsPerInvoke = itemsCount)]
     public ulong Standart3_64()
     {
         ulong hash = 0;
@@ -86,7 +86,7 @@ public class SmallPseudoRandomTest
         return hash;
     }
 
-    //[Benchmark(OperationsPerInvoke = itemsCount)]
+    [Benchmark(OperationsPerInvoke = itemsCount)]
     public UInt128 Managed3_128()
     {
         UInt128 hash = 0;
@@ -100,7 +100,7 @@ public class SmallPseudoRandomTest
         return hash;
     }
 
-    //[Benchmark(OperationsPerInvoke = itemsCount)]
+    [Benchmark(OperationsPerInvoke = itemsCount)]
     public UInt128 System3_128()
     {
         UInt128 hash = 0;
@@ -114,7 +114,7 @@ public class SmallPseudoRandomTest
         return hash;
     }
 
-    //[Benchmark(OperationsPerInvoke = itemsCount)]
+    [Benchmark(OperationsPerInvoke = itemsCount)]
     public UInt128 Native3_128()
     {
         UInt128 hash = 0;
@@ -128,7 +128,7 @@ public class SmallPseudoRandomTest
         return hash;
     }
 
-    //[Benchmark(OperationsPerInvoke = itemsCount)]
+    [Benchmark(OperationsPerInvoke = itemsCount)]
     public UInt128 Standart3_128()
     {
         UInt128 hash = 0;

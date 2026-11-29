@@ -14,31 +14,26 @@ internal static partial class Native
     [SuppressGCTransition]
     public static partial ushort XXH_versionNumber();
 
+    // The hash functions run for a time proportional to the input length, so they must not use
+    // [SuppressGCTransition]: it would block every GC in the process until the call returns.
     [LibraryImport("xxhash", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial uint XXH32(ref byte input, nuint length, uint seed);
 
     [LibraryImport("xxhash", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial ulong XXH64(ref byte input, nuint length, ulong seed);
 
     [LibraryImport("xxhash", EntryPoint = "XXH3_64bits_dispatch", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial ulong XXH3_64bits(ref byte data, nuint length);
 
     [LibraryImport("xxhash", EntryPoint = "XXH3_64bits_withSeed_dispatch", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial ulong XXH3_64bits_withSeed(ref byte data, nuint length, ulong seed);
 
     [LibraryImport("xxhash", EntryPoint = "XXH3_64bits_withSecret_dispatch", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial ulong XXH3_64bits_withSecret(ref byte input, nuint length, ref byte secret, nuint secretSize);
 
     [LibraryImport("xxhash", EntryPoint = "XXH3_128bits_dispatch", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial XXH128_hash_t XXH3_128bits(ref byte input, nuint length);
 
     [LibraryImport("xxhash", EntryPoint = "XXH3_128bits_withSeed_dispatch", SetLastError = false)]
-    [SuppressGCTransition]
     public static partial XXH128_hash_t XXH3_128bits_withSeed(ref byte input, nuint length, ulong seed);
 }

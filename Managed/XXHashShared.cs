@@ -64,16 +64,6 @@ public static unsafe class XXHashShared
         return Unsafe.ReadUnaligned<ulong>(ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference(XXH3_kSecret), index));
     }
 
-    ////static xxh_u64 XXH64_avalanche(xxh_u64 h64)
-    ////{
-    ////    h64 ^= h64 >> 33;
-    ////    h64 *= XXH_PRIME64_2;
-    ////    h64 ^= h64 >> 29;
-    ////    h64 *= XXH_PRIME64_3;
-    ////    h64 ^= h64 >> 32;
-    ////    return h64;
-    ////}
-
     [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
     internal static ulong XXH64_avalanche(ulong h64)
     {
@@ -84,13 +74,6 @@ public static unsafe class XXHashShared
         h64 ^= h64 >> 32;
         return h64;
     }
-
-    ////static xxh_u64
-    ////XXH3_mul128_fold64(xxh_u64 lhs, xxh_u64 rhs)
-    ////{
-    ////    XXH128_hash_t product = XXH_mult64to128(lhs, rhs);
-    ////    return product.low64 ^ product.high64;
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH3_mul128_fold64(ulong lhs, ulong rhs)
@@ -135,25 +118,11 @@ public static unsafe class XXHashShared
         };
     }
 
-    ////XXH_FORCE_INLINE xxh_u64
-    ////XXH_mult32to64(xxh_u64 x, xxh_u64 y)
-    ////{
-    ////    return (x & 0xFFFFFFFF) * (y & 0xFFFFFFFF);
-    ////}
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH_mult32to64(ulong x, ulong y)
     {
         return (x & 0xFFFFFFFF) * (y & 0xFFFFFFFF);
     }
-
-    ////static XXH64_hash_t XXH3_avalanche(xxh_u64 h64)
-    ////{
-    ////    h64 = XXH_xorshift64(h64, 37);
-    ////    h64 *= 0x165667919E3779F9ULL;
-    ////    h64 = XXH_xorshift64(h64, 32);
-    ////    return h64;
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH3_avalanche(ulong h64)
@@ -163,16 +132,6 @@ public static unsafe class XXHashShared
         h64 = XXH_xorshift64(h64, 32);
         return h64;
     }
-
-    ////static XXH64_hash_t XXH3_rrmxmx(xxh_u64 h64, xxh_u64 len)
-    ////{
-    ////    /* this mix is inspired by Pelle Evensen's rrmxmx */
-    ////    h64 ^= XXH_rotl64(h64, 49) ^ XXH_rotl64(h64, 24);
-    ////    h64 *= 0x9FB21C651E98DF25ULL;
-    ////    h64 ^= (h64 >> 35) + len;
-    ////    h64 *= 0x9FB21C651E98DF25ULL;
-    ////    return XXH_xorshift64(h64, 28);
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH3_rrmxmx(ulong h64, uint len)
@@ -184,49 +143,11 @@ public static unsafe class XXHashShared
         return XXH_xorshift64(h64, 28);
     }
 
-    ////XXH_FORCE_INLINE XXH_CONSTF xxh_u64 XXH_xorshift64(xxh_u64 v64, int shift)
-    ////{
-    ////    XXH_ASSERT(0 <= shift && shift < 64);
-    ////    return v64 ^ (v64 >> shift);
-    ////}
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH_xorshift64(ulong v64, int shift)
     {
         return v64 ^ (v64 >> shift);
     }
-
-    ////XXH_FORCE_INLINE xxh_u64 XXH3_mix16B(const xxh_u8* XXH_RESTRICT input,
-    ////                             const xxh_u8* XXH_RESTRICT secret, xxh_u64 seed64)
-    ////{
-    ////#if defined(__GNUC__) && !defined(__clang__) /* GCC, not Clang */ \
-    ////    && defined(__i386__) && defined(__SSE2__)  /* x86 + SSE2 */ \
-    ////    && !defined(XXH_ENABLE_AUTOVECTORIZE)      /* Define to disable like XXH32 hack */
-    ////    /*
-    ////        * UGLY HACK:
-    ////        * GCC for x86 tends to autovectorize the 128-bit multiply, resulting in
-    ////        * slower code.
-    ////        *
-    ////        * By forcing seed64 into a register, we disrupt the cost model and
-    ////        * cause it to scalarize. See `XXH32_round()`
-    ////        *
-    ////        * FIXME: Clang's output is still _much_ faster -- On an AMD Ryzen 3600,
-    ////        * XXH3_64bits @ len=240 runs at 4.6 GB/s with Clang 9, but 3.3 GB/s on
-    ////        * GCC 9.2, despite both emitting scalar code.
-    ////        *
-    ////        * GCC generates much better scalar code than Clang for the rest of XXH3,
-    ////        * which is why finding a more optimal codepath is an interest.
-    ////        */
-    ////    XXH_COMPILER_GUARD(seed64);
-    ////#endif
-    ////    {   xxh_u64 const input_lo = XXH_readLE64(input);
-    ////        xxh_u64 const input_hi = XXH_readLE64(input + 8);
-    ////        return XXH3_mul128_fold64(
-    ////            input_lo ^ (XXH_readLE64(secret)   + seed64),
-    ////            input_hi ^ (XXH_readLE64(secret+8) - seed64)
-    ////        );
-    ////    }
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXH3_mix16B(ref byte input, uint secretIndex, ulong seed64)
@@ -238,17 +159,6 @@ public static unsafe class XXHashShared
             input_lo ^ (GetSecret64(secretIndex) + seed64),
             input_hi ^ (GetSecret64(secretIndex + 8) - seed64));
     }
-
-    ////XXH_FORCE_INLINE XXH128_hash_t
-    ////XXH128_mix32B(XXH128_hash_t acc, const xxh_u8* input_1, const xxh_u8* input_2,
-    ////              const xxh_u8* secret, XXH64_hash_t seed)
-    ////{
-    ////    acc.low64  += XXH3_mix16B (input_1, secret+0, seed);
-    ////    acc.low64  ^= XXH_readLE64(input_2) + XXH_readLE64(input_2 + 8);
-    ////    acc.high64 += XXH3_mix16B (input_2, secret+16, seed);
-    ////    acc.high64 ^= XXH_readLE64(input_1) + XXH_readLE64(input_1 + 8);
-    ////    return acc;
-    ////}
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void XXH128_mix32B(ref XXH128Hash acc, ref byte input_1, ref byte input_2, uint secretOffset, ulong seed)
