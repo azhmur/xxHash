@@ -5,7 +5,7 @@
     <Version>1.6.0</Version>
     <Authors>Anatoly Zhmur</Authors>
     <Product />
-    <Description>Managed implementation of xxHash3 and xxHash64 algorithms with support of intrinsics (SSE2/AVX2, ARM). Avx2 optimized Bloom Filter implementation.</Description>
+    <Description>Managed implementation of xxHash3 and xxHash64 algorithms with support of intrinsics (SSE2/AVX2/AVX-512, Arm NEON). Avx2 optimized Bloom Filter implementation.</Description>
     <RepositoryUrl>https://github.com/azhmur/xxHash</RepositoryUrl>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

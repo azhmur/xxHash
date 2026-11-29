@@ -117,33 +117,7 @@ public sealed class BloomFilter
             throw new ArgumentException("Number of probes of filters should match", nameof(other));
         }
 
-        if (Vector256.IsHardwareAccelerated)
-        {
-            ref byte targetValue = ref MemoryMarshal.GetArrayDataReference(this.data);
-            ref byte sourceValue = ref MemoryMarshal.GetArrayDataReference(other.data);
-            
-            for (nuint i = 0; (i + 32) <= (nuint)data.Length; i += 32)
-            {
-                Vector256<byte> sourceVector = Vector256.LoadUnsafe(ref sourceValue, i);
-                Vector256<byte> targetVector = Vector256.LoadUnsafe(ref targetValue, i);
-
-                targetVector &= sourceVector;
-                Vector256.StoreUnsafe(targetVector, ref targetValue, i);
-            }
-        }
-        else
-        {
-            ref var targetUlong = ref Unsafe.As<byte, ulong>(ref MemoryMarshal.GetArrayDataReference(this.data));
-            ref var sourceUlong = ref Unsafe.As<byte, ulong>(ref MemoryMarshal.GetArrayDataReference(other.data));
-
-            for (var i = 0; i < data.Length >> 3; ++i)
-            {
-                targetUlong &= sourceUlong;
-
-                targetUlong = ref Unsafe.Add(ref targetUlong, 1);
-                sourceUlong = ref Unsafe.Add(ref sourceUlong, 1);
-            }
-        }
+        CombineLines(this.data, other.data, union: false);
     }
 
     public void Union(BloomFilter other)
@@ -163,31 +137,51 @@ public sealed class BloomFilter
             throw new ArgumentException("Number of probes of filters should match", nameof(other));
         }
 
-        if (Vector256.IsHardwareAccelerated)
+        CombineLines(this.data, other.data, union: true);
+    }
+
+    // Combines source into target one 64-byte line at a time; both arrays have the same length, which is a
+    // multiple of 64. Inlined with a constant 'union', so the operator choice is folded away.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void CombineLines(byte[] target, byte[] source, bool union)
+    {
+        ref byte t = ref MemoryMarshal.GetArrayDataReference(target);
+        ref byte s = ref MemoryMarshal.GetArrayDataReference(source);
+
+        for (nuint i = 0; i < (nuint)target.Length; i += 64)
         {
-            ref byte targetValue = ref MemoryMarshal.GetArrayDataReference(this.data);
-            ref byte sourceValue = ref MemoryMarshal.GetArrayDataReference(other.data);
-
-            for (nuint i = 0; (i + 32) <= (nuint)data.Length; i += 32)
+            if (Vector512.IsHardwareAccelerated)
             {
-                Vector256<byte> sourceVector = Vector256.LoadUnsafe(ref sourceValue, i);
-                Vector256<byte> targetVector = Vector256.LoadUnsafe(ref targetValue, i);
-
-                targetVector |= sourceVector;
-                Vector256.StoreUnsafe(targetVector, ref targetValue, i);
+                var a = Vector512.LoadUnsafe(ref t, i);
+                var b = Vector512.LoadUnsafe(ref s, i);
+                (union ? a | b : a & b).StoreUnsafe(ref t, i);
             }
-        }
-        else
-        {
-            ref var targetUlong = ref Unsafe.As<byte, ulong>(ref MemoryMarshal.GetArrayDataReference(this.data));
-            ref var sourceUlong = ref Unsafe.As<byte, ulong>(ref MemoryMarshal.GetArrayDataReference(other.data));
-
-            for (var i = 0; i < data.Length >> 3; ++i)
+            else if (Vector256.IsHardwareAccelerated)
             {
-                targetUlong |= sourceUlong;
-
-                targetUlong = ref Unsafe.Add(ref targetUlong, 1);
-                sourceUlong = ref Unsafe.Add(ref sourceUlong, 1);
+                for (nuint j = i; j < i + 64; j += 32)
+                {
+                    var a = Vector256.LoadUnsafe(ref t, j);
+                    var b = Vector256.LoadUnsafe(ref s, j);
+                    (union ? a | b : a & b).StoreUnsafe(ref t, j);
+                }
+            }
+            else if (Vector128.IsHardwareAccelerated)
+            {
+                for (nuint j = i; j < i + 64; j += 16)
+                {
+                    var a = Vector128.LoadUnsafe(ref t, j);
+                    var b = Vector128.LoadUnsafe(ref s, j);
+                    (union ? a | b : a & b).StoreUnsafe(ref t, j);
+                }
+            }
+            else
+            {
+                for (nuint j = i; j < i + 64; j += sizeof(ulong))
+                {
+                    ref ulong a = ref Unsafe.As<byte, ulong>(ref Unsafe.Add(ref t, j));
+                    var b = Unsafe.As<byte, ulong>(ref Unsafe.Add(ref s, j));
+                    a = union ? a | b : a & b;
+                }
             }
         }
     }
@@ -435,7 +429,7 @@ public sealed class BloomFilter
             while (true)
             {
                 var hash_vector = Vector256.Create(h);
-                hash_vector = Avx2.MultiplyLow(hash_vector, Multipliers);
+                hash_vector = Avx2.MultiplyLow(hash_vector, Vector256.Create(0x00000001, 0x9e3779b9, 0xe35e67b1, 0x734297e9, 0x35fbe861, 0xdeb7c719, 0x448b211, 0x3459b749));
                 var word_addresses = Avx2.ShiftRightLogical(hash_vector, 28);
                 var lower = Vector256.LoadUnsafe(ref Unsafe.As<byte, uint>(ref data_at_cache_line));
                 var upper = Vector256.LoadUnsafe(ref Unsafe.As<byte, uint>(ref data_at_cache_line), 8);
@@ -443,7 +437,7 @@ public sealed class BloomFilter
                 upper = Avx2.PermuteVar8x32(upper, word_addresses);
                 var upper_lower_selector = Avx2.ShiftRightArithmetic(hash_vector.AsInt32(), 31).AsUInt32();
                 var value_vector = Avx2.BlendVariable(lower, upper, upper_lower_selector);
-                var k_selector = Avx2.Subtract(ZeroToSeven, Vector256.Create(rem_probes));
+                var k_selector = Avx2.Subtract(Vector256.Create(0, 1, 2, 3, 4, 5, 6, 7), Vector256.Create(rem_probes));
                 k_selector = Avx2.ShiftRightLogical(k_selector, 31);
                 var bit_addresses = Avx2.ShiftLeftLogical(hash_vector, 4);
                 bit_addresses = Avx2.ShiftRightLogical(bit_addresses, 27);

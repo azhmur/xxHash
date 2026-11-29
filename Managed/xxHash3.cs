@@ -9,7 +9,7 @@ using System.Runtime.Intrinsics.X86;
 namespace XXHash.Managed;
 
 [SkipLocalsInit()]
-public unsafe static class XXHash3
+public static unsafe partial class XXHash3
 {
     [MethodImpl(MethodImplOptions.AggressiveOptimization | MethodImplOptions.AggressiveInlining)]
     private static ulong XXH3_len_0to16_64b(ref byte input, uint len, ulong seed)
@@ -65,93 +65,6 @@ public unsafe static class XXHash3
         ulong bitflip = (XXHashShared.GetSecret32(0) ^ XXHashShared.GetSecret32(4)) + seed;
         ulong keyed = (ulong)combined ^ bitflip;
         return XXHashShared.XXH64_avalanche(keyed);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void XXH3_scalarRound(ref ulong acc, ref byte input, ref ulong secret, uint lane)
-    {
-        ulong data_val = Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref input, lane * 8));
-        ulong data_key = data_val ^ Unsafe.Add(ref secret, lane);
-        Unsafe.Add(ref acc, lane ^ 1) += data_val;
-        Unsafe.Add(ref acc, lane) += XXHashShared.XXH_mult32to64(data_key & 0xFFFFFFFF, data_key >> 32);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_accumulate_512_scalar(ref ulong acc, ref byte input, ref ulong secret)
-    {
-        //for (uint i = 0; i < XXH_ACC_NB; i++)
-        //{
-        //    XXH3_scalarRound(ref acc, ref input, ref secret, i);
-        //}
-        XXH3_scalarRound(ref acc, ref input, ref secret, 0);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 1);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 2);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 3);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 4);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 5);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 6);
-        XXH3_scalarRound(ref acc, ref input, ref secret, 7);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_accumulate_avx2_PreloadedAcc(ref Vector256<ulong> acc1, ref Vector256<ulong> acc2, ref byte input, ref ulong secret, uint nbStripes)
-    {
-        for (uint n = 0; n < nbStripes; n++)
-        {
-            ref byte inp = ref Unsafe.AddByteOffset(ref input, n * XXHashShared.XXH_STRIPE_LEN);
-            XXH3_accumulate_512_avx2_preloadedAcc(ref acc1, ref acc2, ref inp, ref Unsafe.AddByteOffset(ref secret, n * XXHashShared.XXH_SECRET_CONSUME_RATE));
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_accumulate(ref ulong acc, ref byte input, ref ulong secret, uint nbStripes)
-    {
-        for (uint n = 0; n < nbStripes; n++)
-        {
-            ref byte inp = ref Unsafe.AddByteOffset(ref input, n * XXHashShared.XXH_STRIPE_LEN);
-            XXH3_accumulate_512(ref acc, ref inp, ref Unsafe.AddByteOffset(ref secret, n * XXHashShared.XXH_SECRET_CONSUME_RATE));
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scalarScrambleRound(ref ulong acc, uint lane, ref ulong secret)
-    {
-        ulong key64 = Unsafe.Add(ref secret, lane);
-        ulong acc64 = Unsafe.Add(ref acc, lane);
-        acc64 = XXHashShared.XXH_xorshift64(acc64, 47);
-        acc64 ^= key64;
-        acc64 *= XXHashShared.XXH_PRIME32_1;
-        Unsafe.Add(ref acc, lane) = acc64;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scrambleAcc_scalar(ref ulong acc, ref ulong secret)
-    {
-        XXH3_scalarScrambleRound(ref acc, 0, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 1, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 2, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 3, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 4, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 5, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 6, ref secret);
-        XXH3_scalarScrambleRound(ref acc, 7, ref secret);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scrambleAcc(ref ulong acc, ref ulong secret)
-    {
-        if (Avx2.IsSupported)
-        {
-            XXH3_scrambleAcc_avx2(ref acc, ref secret);
-        }
-        else if (Sse2.IsSupported)
-        {
-            XXH3_scrambleAcc_sse2(ref acc, ref secret);
-        }
-        else
-        {
-            XXH3_scrambleAcc_scalar(ref acc, ref secret);
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -386,48 +299,18 @@ public unsafe static class XXHash3
         return XXH3_mergeAccs(ref MemoryMarshal.GetReference(acc), ref Unsafe.AddByteOffset(ref secret, XXHashShared.XXH_SECRET_MERGEACCS_START), len * XXHashShared.XXH_PRIME64_1);
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+    // Accumulates all stripes but the last (which may overlap the previous one), then the last stripe.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void XXH3_hashLong_internal_loop(ref ulong acc, ref byte input, uint len, ref ulong secret)
     {
-        const uint nbStripesPerBlock = (XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN) / XXHashShared.XXH_SECRET_CONSUME_RATE;
-        const uint block_len = XXHashShared.XXH_STRIPE_LEN * nbStripesPerBlock;
-        uint nb_blocks = (len - 1) / block_len;
-
-        uint nbStripes = ((len - 1) - (block_len * nb_blocks)) / XXHashShared.XXH_STRIPE_LEN;
-
-        /* last stripe */
-        ref byte p = ref Unsafe.AddByteOffset(ref input, len - XXHashShared.XXH_STRIPE_LEN);
-        ref ulong lastSecret = ref Unsafe.AddByteOffset(ref secret, XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN - XXHashShared.XXH_SECRET_LASTACC_START);
-
-        if (Avx2.IsSupported)
-        {
-            // Accumulators stay in registers for the whole input, including the tail and the last stripe.
-            var acc1 = Vector256.LoadUnsafe(ref acc);
-            var acc2 = Vector256.LoadUnsafe(ref acc, 4);
-
-            for (var n = 0; n < nb_blocks; n++)
-            {
-                XXH3_accumulate_avx2_PreloadedAcc(ref acc1, ref acc2, ref Unsafe.AddByteOffset(ref input, (nuint)n * block_len), ref secret, nbStripesPerBlock);
-                XXH3_scrambleAcc_avx2_preloadedAcc(ref acc1, ref acc2, ref Unsafe.AddByteOffset(ref secret, XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN));
-            }
-
-            XXH3_accumulate_avx2_PreloadedAcc(ref acc1, ref acc2, ref Unsafe.AddByteOffset(ref input, nb_blocks * block_len), ref secret, nbStripes);
-            XXH3_accumulate_512_avx2_preloadedAcc(ref acc1, ref acc2, ref p, ref lastSecret);
-
-            acc1.StoreUnsafe(ref acc);
-            acc2.StoreUnsafe(ref acc, 4);
-        }
-        else
-        {
-            for (var n = 0; n < nb_blocks; n++)
-            {
-                XXH3_accumulate(ref acc, ref Unsafe.AddByteOffset(ref input, (nuint)n * block_len), ref secret, nbStripesPerBlock);
-                XXH3_scrambleAcc(ref acc, ref Unsafe.AddByteOffset(ref secret, XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN));
-            }
-
-            XXH3_accumulate(ref acc, ref Unsafe.AddByteOffset(ref input, nb_blocks * block_len), ref secret, nbStripes);
-            XXH3_accumulate_512(ref acc, ref p, ref lastSecret);
-        }
+        ulong stripesSoFar = 0;
+        XXH3_accumulateStripes(
+            ref acc,
+            ref stripesSoFar,
+            ref input,
+            (len - 1) / XXHashShared.XXH_STRIPE_LEN,
+            ref secret,
+            ref Unsafe.AddByteOffset(ref input, len - XXHashShared.XXH_STRIPE_LEN));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -439,215 +322,6 @@ public unsafe static class XXHash3
         }
 
         return XXHashShared.XXH3_avalanche(start);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void XXH3_initCustomSecret_scalar(ref ulong basicSecret, ref ulong customSecret, ulong seed64)
-    {
-        const uint nbRounds = XXHashShared.XXH_SECRET_DEFAULT_SIZE / 16;
-
-        for (uint i = 0; i < nbRounds; i++)
-        {
-            Unsafe.AddByteOffset(ref customSecret, 16 * i) = Unsafe.AddByteOffset(ref basicSecret, 16 * i) + seed64;
-            Unsafe.AddByteOffset(ref customSecret, 16 * i + 8) = Unsafe.AddByteOffset(ref basicSecret, 16 * i + 8) - seed64;
-        }
-    }
-
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void XXH3_initCustomSecret(ref ulong basicSecret, ref ulong customSecret, ulong seed64)
-    {
-        if (Avx2.IsSupported)
-        {
-            XXH3_initCustomSecret_avx2(ref basicSecret, ref customSecret, seed64);
-        }
-        else
-        {
-            XXH3_initCustomSecret_scalar(ref basicSecret, ref customSecret, seed64);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_initCustomSecret_avx2(ref ulong basicSecret, ref ulong customSecret, ulong seed64)
-    {
-        var seed = Vector256.Create(seed64, 0UL - seed64, seed64, 0UL - seed64);
-
-        for (nuint i = 0; i < XXHashShared.XXH_SECRET_DEFAULT_SIZE / sizeof(ulong); i += (nuint)Vector256<ulong>.Count)
-        {
-            (Vector256.LoadUnsafe(ref basicSecret, i) + seed).StoreUnsafe(ref customSecret, i);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static unsafe void XXH3_accumulate_512_sse2(ref ulong acc, ref byte input, ref ulong secret)
-    {
-        const uint blockSize = 16;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-        const byte shuffle2 = (((1) << 6) | ((0) << 4) | ((3) << 2) | ((2)));
-
-        Round(ref acc, ref input, ref secret, 0);
-        Round(ref acc, ref input, ref secret, 1);
-        Round(ref acc, ref input, ref secret, 2);
-        Round(ref acc, ref input, ref secret, 3);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref ulong acc, ref byte input, ref ulong secret, uint i)
-        {
-            var dataVec = Vector128.LoadUnsafe(ref Unsafe.AddByteOffset(ref input, i * blockSize)).AsUInt64();
-            var keyVec = Vector128.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Sse2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyLo = Sse2.Shuffle(dataKey, shuffle1);
-            var product = Sse2.Multiply(dataKey, dataKeyLo);
-            var data_swap = Sse2.Shuffle(dataVec.AsUInt32(), shuffle2).AsUInt64();
-            ref ulong accLine = ref Unsafe.AddByteOffset(ref acc, i * blockSize);
-            var xacc = Vector128.LoadUnsafe(ref accLine);
-            var sum = Sse2.Add(xacc, data_swap);
-            var sum2 = Sse2.Add(product, sum);
-            sum2.StoreUnsafe(ref accLine);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static unsafe void XXH3_accumulate_512(ref ulong acc, ref byte input, ref ulong secret)
-    {
-        if (Avx2.IsSupported)
-        {
-            XXH3_accumulate_512_avx2(ref acc, ref input, ref secret);
-        }
-        else if (Sse2.IsSupported)
-        {
-            XXH3_accumulate_512_sse2(ref acc, ref input, ref secret);
-        }
-        else
-        {
-            XXH3_accumulate_512_scalar(ref acc, ref input, ref secret);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scrambleAcc_sse2(ref ulong acc, ref ulong secret)
-    {
-        const uint blockSize = 16;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-
-        Round(ref acc, ref secret, 0);
-        Round(ref acc, ref secret, 1);
-        Round(ref acc, ref secret, 2);
-        Round(ref acc, ref secret, 3);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref ulong acc, ref ulong secret, uint i)
-        {
-            ref ulong accLine = ref Unsafe.AddByteOffset(ref acc, i * blockSize);
-            var accVec = Vector128.LoadUnsafe(ref accLine);
-            var shifted = Sse2.ShiftRightLogical(accVec, 47);
-            var dataVec = Sse2.Xor(accVec, shifted);
-            var keyVec = Vector128.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Sse2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyHi = Sse2.Shuffle(dataKey, shuffle1);
-            var prodLo = Sse2.Multiply(dataKey, Vector128.Create((uint)XXHashShared.XXH_PRIME32_1));
-            var prodHi = Sse2.Multiply(dataKeyHi, Vector128.Create((uint)XXHashShared.XXH_PRIME32_1));
-            Sse2.Add(prodLo.AsUInt64(), Sse2.ShiftLeftLogical(prodHi, 32)).StoreUnsafe(ref accLine);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static unsafe void XXH3_accumulate_512_avx2(ref ulong acc, ref byte input, ref ulong secret)
-    {
-        const uint blockSize = 32;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-        const byte shuffle2 = (((1) << 6) | ((0) << 4) | ((3) << 2) | ((2)));
-
-        Round(ref acc, ref input, ref secret, 0);
-        Round(ref acc, ref input, ref secret, 1);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref ulong acc, ref byte input, ref ulong secret, uint i)
-        {
-            var dataVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref input, i * blockSize)).AsUInt64();
-            var keyVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Avx2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyLo = Avx2.Shuffle(dataKey, shuffle1);
-            var product = Avx2.Multiply(dataKey, dataKeyLo);
-            var data_swap = Avx2.Shuffle(dataVec.AsUInt32(), shuffle2).AsUInt64();
-            ref ulong accLine = ref Unsafe.AddByteOffset(ref acc, i * blockSize);
-            var xacc = Vector256.LoadUnsafe(ref accLine);
-            var sum = Avx2.Add(xacc, data_swap);
-            var sum2 = Avx2.Add(product, sum);
-            sum2.StoreUnsafe(ref accLine);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static unsafe void XXH3_accumulate_512_avx2_preloadedAcc(ref Vector256<ulong> acc1, ref Vector256<ulong> acc2, ref byte input, ref ulong secret)
-    {
-        const uint blockSize = 32;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-        const byte shuffle2 = (((1) << 6) | ((0) << 4) | ((3) << 2) | ((2)));
-
-        Round(ref acc1, ref input, ref secret, 0);
-        Round(ref acc2, ref input, ref secret, 1);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref Vector256<ulong> acc, ref byte input, ref ulong secret, uint i)
-        {
-            var dataVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref input, i * blockSize)).AsUInt64();
-            var keyVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Avx2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyLo = Avx2.Shuffle(dataKey, shuffle1);
-            var product = Avx2.Multiply(dataKey, dataKeyLo);
-            var data_swap = Avx2.Shuffle(dataVec.AsUInt32(), shuffle2).AsUInt64();
-            var sum = Avx2.Add(acc, data_swap);
-            acc = Avx2.Add(product, sum);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scrambleAcc_avx2(ref ulong acc, ref ulong secret)
-    {
-        const uint blockSize = 32;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-
-        Round(ref acc, ref secret, 0);
-        Round(ref acc, ref secret, 1);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref ulong acc, ref ulong secret, uint i)
-        {
-            ref ulong accLine = ref Unsafe.AddByteOffset(ref acc, i * blockSize);
-            var accVec = Vector256.LoadUnsafe(ref accLine);
-            var shifted = Avx2.ShiftRightLogical(accVec, 47);
-            var dataVec = Avx2.Xor(accVec, shifted);
-            var keyVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Avx2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyHi = Avx2.Shuffle(dataKey, shuffle1);
-            var prodLo = Avx2.Multiply(dataKey, Vector256.Create((uint)XXHashShared.XXH_PRIME32_1));
-            var prodHi = Avx2.Multiply(dataKeyHi, Vector256.Create((uint)XXHashShared.XXH_PRIME32_1));
-            Avx2.Add(prodLo.AsUInt64(), Avx2.ShiftLeftLogical(prodHi, 32)).StoreUnsafe(ref accLine);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-    private static void XXH3_scrambleAcc_avx2_preloadedAcc(ref Vector256<ulong> acc1, ref Vector256<ulong> acc2, ref ulong secret)
-    {
-        const uint blockSize = 32;
-        const byte shuffle1 = (((0) << 6) | ((3) << 4) | ((0) << 2) | ((1)));
-
-        Round(ref acc1, ref secret, 0);
-        Round(ref acc2, ref secret, 1);
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
-        static void Round(ref Vector256<ulong> acc, ref ulong secret, uint i)
-        {
-            var shifted = Avx2.ShiftRightLogical(acc, 47);
-            var dataVec = Avx2.Xor(acc, shifted);
-            var keyVec = Vector256.LoadUnsafe(ref Unsafe.AddByteOffset(ref secret, i * blockSize));
-            var dataKey = Avx2.Xor(dataVec, keyVec).AsUInt32();
-            var dataKeyHi = Avx2.Shuffle(dataKey, shuffle1);
-            var prodLo = Avx2.Multiply(dataKey, Vector256.Create((uint)XXHashShared.XXH_PRIME32_1));
-            var prodHi = Avx2.Multiply(dataKeyHi, Vector256.Create((uint)XXHashShared.XXH_PRIME32_1));
-            acc = Avx2.Add(prodLo.AsUInt64(), Avx2.ShiftLeftLogical(prodHi, 32));
-        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
@@ -882,70 +556,27 @@ public unsafe static class XXHash3
             state.BufferedSize = 0;
         }
 
-        var remainingSize = Unsafe.ByteOffset(ref input, ref bEnd);
-        if (remainingSize > nbStripesPerBlock * XXHashShared.XXH_STRIPE_LEN)
+        var remainingSize = (nuint)Unsafe.ByteOffset(ref input, ref bEnd);
+        if (remainingSize > XXHashShared.XXH3_INTERNALBUFFER_SIZE)
         {
-            var nbStripes = (remainingSize - 1) / XXHashShared.XXH_STRIPE_LEN;
-            var nbStripesToEnd = (uint)(nbStripesPerBlock - state.NumberOfStripesProcessed);
+            // Consume stripes straight from the input, always leaving at least one byte to buffer so the
+            // digest has data for its last stripe. More than a block of input is consumed up to its last
+            // full stripe; less is consumed in whole internal-buffer-sized chunks.
+            var nbStripes = remainingSize > nbStripesPerBlock * XXHashShared.XXH_STRIPE_LEN
+                ? (remainingSize - 1) / XXHashShared.XXH_STRIPE_LEN
+                : (remainingSize - 1) / XXHashShared.XXH3_INTERNALBUFFER_SIZE * XXH3_INTERNALBUFFER_STRIPES;
 
-            XXH3_accumulate(
+            XXH3_consumeStripes(
                 ref MemoryMarshal.GetReference<ulong>(state.Accumulator),
+                ref state.NumberOfStripesProcessed,
                 ref input,
-                ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), (nint)(state.NumberOfStripesProcessed * XXHashShared.XXH_SECRET_CONSUME_RATE)),
-                nbStripesToEnd);
+                ref MemoryMarshal.GetReference<ulong>(state.CustomSecret),
+                nbStripes);
 
-            XXH3_scrambleAcc(
-                ref MemoryMarshal.GetReference<ulong>(state.Accumulator),
-                ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), XXHashShared.SecretLimit));
+            input = ref Unsafe.AddByteOffset(ref input, nbStripes * XXHashShared.XXH_STRIPE_LEN);
 
-            state.NumberOfStripesProcessed = 0;
-            input = ref Unsafe.AddByteOffset(ref input, nbStripesToEnd * XXHashShared.XXH_STRIPE_LEN);
-            nbStripes -= nbStripesToEnd;
-
-            while (nbStripes >= nbStripesPerBlock)
-            {
-                XXH3_accumulate(
-                    ref MemoryMarshal.GetReference<ulong>(state.Accumulator),
-                    ref input,
-                    ref MemoryMarshal.GetReference<ulong>(state.CustomSecret),
-                    nbStripesPerBlock);
-
-                XXH3_scrambleAcc(
-                    ref MemoryMarshal.GetReference<ulong>(state.Accumulator),
-                    ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN));
-
-                input = ref Unsafe.AddByteOffset(ref input, nbStripesPerBlock * XXHashShared.XXH_STRIPE_LEN);
-                nbStripes -= nbStripesPerBlock;
-            }
-
-            XXH3_accumulate(ref MemoryMarshal.GetReference<ulong>(state.Accumulator), ref input, ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), (uint)nbStripes);
-
-            input = ref Unsafe.AddByteOffset(ref input, (nint)(nbStripes * XXHashShared.XXH_STRIPE_LEN));
-            state.NumberOfStripesProcessed = (ulong)nbStripes;
-
+            // The digest may need the bytes preceding the buffered tail to form its last stripe.
             MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AddByteOffset(ref input, -((nint)XXHashShared.XXH_STRIPE_LEN)), (int)XXHashShared.XXH_STRIPE_LEN).CopyTo(state.Buffer.AsSpan(^(int)XXHashShared.XXH_STRIPE_LEN));
-        }
-        else
-        {
-            if (remainingSize > XXHashShared.XXH3_INTERNALBUFFER_SIZE)
-            {
-                ref var limit = ref Unsafe.AddByteOffset(ref bEnd, -(nint)XXHashShared.XXH3_INTERNALBUFFER_SIZE);
-
-                do
-                {
-                    XXH3_consumeStripes(
-                        ref MemoryMarshal.GetReference<ulong>(state.Accumulator),
-                        ref state.NumberOfStripesProcessed,
-                        ref input,
-                        ref MemoryMarshal.GetReference<ulong>(state.CustomSecret),
-                        XXH3_INTERNALBUFFER_STRIPES);
-
-                    input = ref Unsafe.AddByteOffset(ref input, XXHashShared.XXH3_INTERNALBUFFER_SIZE);
-                }
-                while (Unsafe.IsAddressLessThan(ref input, ref limit));
-
-                MemoryMarshal.CreateReadOnlySpan(ref Unsafe.AddByteOffset(ref input, -((nint)XXHashShared.XXH_STRIPE_LEN)), (int)XXHashShared.XXH_STRIPE_LEN).CopyTo(state.Buffer.AsSpan(^(int)XXHashShared.XXH_STRIPE_LEN));
-            }
         }
 
         state.BufferedSize = (int)Unsafe.ByteOffset(ref input, ref bEnd);
@@ -953,25 +584,8 @@ public unsafe static class XXHash3
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static void XXH3_consumeStripes(ref ulong acc, ref ulong nbStripesSoFar, ref byte input, ref ulong secret, uint nbStripes)
-    {
-        const uint nbStripesPerBlock = (XXHashShared.XXH_SECRET_DEFAULT_SIZE - XXHashShared.XXH_STRIPE_LEN) / XXHashShared.XXH_SECRET_CONSUME_RATE;
-
-        if (nbStripesPerBlock - nbStripesSoFar <= nbStripes)
-        {
-            var nbStripesToEndofBlock = (uint)(nbStripesPerBlock - nbStripesSoFar);
-            var nbStripesAfterBlock = nbStripes - nbStripesToEndofBlock;
-            XXH3_accumulate(ref acc, ref input, ref Unsafe.AddByteOffset(ref secret, (nint)(nbStripesSoFar * XXHashShared.XXH_SECRET_CONSUME_RATE)), nbStripesToEndofBlock);
-            XXH3_scrambleAcc(ref acc, ref Unsafe.AddByteOffset(ref secret, XXHashShared.SecretLimit));
-            XXH3_accumulate(ref acc, ref Unsafe.AddByteOffset(ref input, nbStripesToEndofBlock * XXHashShared.XXH_STRIPE_LEN), ref secret, nbStripesAfterBlock);
-            nbStripesSoFar = nbStripesAfterBlock;
-        }
-        else
-        {
-            XXH3_accumulate(ref acc, ref input, ref Unsafe.AddByteOffset(ref secret, (nuint)nbStripesSoFar * XXHashShared.XXH_SECRET_CONSUME_RATE), nbStripes);
-            nbStripesSoFar += nbStripes;
-        }
-    }
+    private static void XXH3_consumeStripes(ref ulong acc, ref ulong nbStripesSoFar, ref byte input, ref ulong secret, nuint nbStripes)
+        => XXH3_accumulateStripes(ref acc, ref nbStripesSoFar, ref input, nbStripes, ref secret, ref Unsafe.NullRef<byte>());
 
     internal static ulong XXH3_64bits_digest(XXH3State state)
     {
@@ -1014,33 +628,31 @@ public unsafe static class XXHash3
     {
         Unsafe.CopyBlock(ref Unsafe.As<ulong, byte>(ref acc), ref Unsafe.As<ulong, byte>(ref MemoryMarshal.GetReference<ulong>(state.Accumulator)), XXHashShared.XXH_STRIPE_LEN);
         
+        // Works on a copy of the stripe counter, so the state can keep accepting input after a digest.
+        var nbStripesSoFar = state.NumberOfStripesProcessed;
+        ref byte buffer = ref MemoryMarshal.GetReference<byte>(state.Buffer);
+        ref ulong secret = ref MemoryMarshal.GetReference<ulong>(state.CustomSecret);
+
         if (state.BufferedSize >= XXHashShared.XXH_STRIPE_LEN)
         {
-            var nbStripesSoFar = state.NumberOfStripesProcessed;
-
-            XXH3_consumeStripes(
+            XXH3_accumulateStripes(
                 ref acc,
                 ref nbStripesSoFar,
-                ref MemoryMarshal.GetReference<byte>(state.Buffer),
-                ref MemoryMarshal.GetReference<ulong>(state.CustomSecret),
-                ((uint)state.BufferedSize - 1) / XXHashShared.XXH_STRIPE_LEN);
-
-            XXH3_accumulate_512(
-                ref acc,
-                ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<byte>(state.Buffer), (uint)state.BufferedSize - XXHashShared.XXH_STRIPE_LEN),
-                ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), XXHashShared.SecretLimit - XXHashShared.XXH_SECRET_LASTACC_START));
+                ref buffer,
+                ((uint)state.BufferedSize - 1) / XXHashShared.XXH_STRIPE_LEN,
+                ref secret,
+                ref Unsafe.AddByteOffset(ref buffer, (uint)state.BufferedSize - XXHashShared.XXH_STRIPE_LEN));
         }
         else
         {
+            // The last stripe is the buffered tail preceded by the end of the previously consumed input,
+            // which XXH3_update saved at the end of the buffer.
             Span<byte> lastStripe = stackalloc byte[(int)XXHashShared.XXH_STRIPE_LEN];
             var catchupSize = (int)XXHashShared.XXH_STRIPE_LEN - state.BufferedSize;
             state.Buffer.AsSpan(^catchupSize).CopyTo(lastStripe);
             state.Buffer.AsSpan(0, state.BufferedSize).CopyTo(lastStripe[catchupSize..]);
 
-            XXH3_accumulate_512(
-                ref acc,
-                ref MemoryMarshal.GetReference(lastStripe),
-                ref Unsafe.AddByteOffset(ref MemoryMarshal.GetReference<ulong>(state.CustomSecret), XXHashShared.SecretLimit - XXHashShared.XXH_SECRET_LASTACC_START));
+            XXH3_accumulateStripes(ref acc, ref nbStripesSoFar, ref buffer, 0, ref secret, ref MemoryMarshal.GetReference(lastStripe));
         }
     }
 }
