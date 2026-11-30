@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <PackageId>XXHash.Native</PackageId>
-    <Version>8.4.0.1</Version>
+    <Version>8.4.0.2</Version>
     <RepositoryUrl>https://github.com/azhmur/xxHash</RepositoryUrl>
     <PackageLicenseExpression>BSD-2-Clause</PackageLicenseExpression>
     <RootNamespace>XXHash.Native</RootNamespace>
