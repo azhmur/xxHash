@@ -17,7 +17,8 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      # Run every platform to the end, so one failure does not hide the others.
+      fail-fast: false
       matrix:
         include:
           - rid: win-x64

@@ -55,8 +55,10 @@ internal static partial class Native
     // x64 only: entry points from xxh_x86dispatch.c.
     private static partial class Dispatch
     {
+        // No [SuppressGCTransition]: the runtime binds such imports eagerly, when it compiles the
+        // calling method, so VectorImplementation() would fail on Arm64 even though this branch
+        // never runs there. Normal imports bind on the first call.
         [LibraryImport("xxhash", SetLastError = false)]
-        [SuppressGCTransition]
         public static partial int XXH_featureTest();
 
         [LibraryImport("xxhash", EntryPoint = "XXH3_64bits_dispatch", SetLastError = false)]
