@@ -4,7 +4,7 @@
     <PackageId>XXHash.Native</PackageId>
     <Version>8.4.0.1</Version>
     <RepositoryUrl>https://github.com/azhmur/xxHash</RepositoryUrl>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageLicenseExpression>BSD-2-Clause</PackageLicenseExpression>
     <RootNamespace>XXHash.Native</RootNamespace>
     <AssemblyName>XXHash.Native</AssemblyName>
     <Description>xxHash native libraries built for win-x64, win-arm64, linux-x64, linux-arm64, osx-x64 and osx-arm64</Description>
