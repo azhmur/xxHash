@@ -91,7 +91,7 @@ XXH128Hash h128 = state.GetXXH3_128();
 
 ### Bloom filter
 
-A blocked Bloom filter, adapted from RocksDB's FastLocalBloom. Each key touches a single 64-byte cache
+A blocked Bloom filter, adapted from RocksDB's FastLocalBloom (Apache 2.0, see [License](#license)). Each key touches a single 64-byte cache
 line, so lookups cost about one cache miss. Probing is vectorized.
 
 ```csharp
@@ -220,3 +220,7 @@ through nuget.org trusted publishing.
 ## License
 
 [BSD 2-Clause](https://github.com/azhmur/xxHash/blob/master/LICENSE.txt), the same license as the upstream [xxHash library](https://github.com/Cyan4973/xxHash).
+
+The Bloom filter (`BloomFilter.cs`) is derived from [RocksDB](https://github.com/facebook/rocksdb) and is
+used under the Apache License 2.0, so the XXHash.Managed package is licensed `BSD-2-Clause AND Apache-2.0`.
+See [THIRD-PARTY-NOTICES.txt](https://github.com/azhmur/xxHash/blob/master/THIRD-PARTY-NOTICES.txt).

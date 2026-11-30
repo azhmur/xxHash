@@ -8,7 +8,7 @@
     <Description>Managed implementation of xxHash3 and xxHash64 algorithms with support of intrinsics (SSE2/AVX2/AVX-512, Arm NEON). Avx2 optimized Bloom Filter implementation.</Description>
     <RepositoryUrl>https://github.com/azhmur/xxHash</RepositoryUrl>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
-    <PackageLicenseExpression>BSD-2-Clause</PackageLicenseExpression>
+    <PackageLicenseExpression>BSD-2-Clause AND Apache-2.0</PackageLicenseExpression>
     <AssemblyName>XXHash.Managed</AssemblyName>
     <RootNamespace>XXHash.Managed</RootNamespace>
     <PackageTags>xxHash, xxHash3, BloomFilter</PackageTags>
@@ -25,5 +25,7 @@
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
+    <!-- BloomFilter.cs is derived from RocksDB (Apache 2.0); its license must ship with the binaries. -->
+    <None Include="..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,14 @@ using System.Runtime.Intrinsics.X86;
 
 namespace XXHash.Managed;
 
-// https://github.com/facebook/rocksdb/blob/main/util/bloom_impl.h
+// A C# port of FastLocalBloomImpl and BloomMath from RocksDB's util/bloom_impl.h
+// (https://github.com/facebook/rocksdb/blob/main/util/bloom_impl.h), modified for .NET: keys are
+// hashed with XXH3, and serialization, union, intersection and population count are added.
+//
+// Original code: Copyright (c) 2019-present, Facebook, Inc. All rights reserved.
+// Licensed under the Apache License, Version 2.0 (RocksDB is dual-licensed under GPLv2 and
+// Apache 2.0; this file uses it under Apache 2.0). See THIRD-PARTY-NOTICES.txt in the repository
+// root for the full license text.
 public sealed class BloomFilter
 {
     public static readonly Vector256<uint> Multipliers = Vector256.Create(0x00000001, 0x9e3779b9, 0xe35e67b1, 0x734297e9, 0x35fbe861, 0xdeb7c719, 0x448b211, 0x3459b749);
