@@ -72,14 +72,40 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Most pushes to master don't bump a <Version>, so only packages missing from nuget.org are
+      # pushed, and the API key is only required when there is one.
+      - name: Find unpublished packages
+        id: new
+        run: |
+          new=()
+          for pkg in packages/*.nupkg; do
+            nuspec="$(unzip -p "$pkg" '*.nuspec')"
+            id="$(sed -n 's:.*<id>\(.*\)</id>.*:\1:p' <<<"$nuspec" | head -1)"
+            version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' <<<"$nuspec" | head -1)"
+            lower_id="${id,,}"; lower_version="${version,,}"
+            # Flat container index: 200 with the version list, 404 if the package doesn't exist yet.
+            index="$(curl -sS --fail-with-body "https://api.nuget.org/v3-flatcontainer/$lower_id/index.json" || true)"
+            if grep -q "\"$lower_version\"" <<<"$index"; then
+              echo "$id $version is already on nuget.org"
+            else
+              echo "$id $version is new"
+              new+=("$pkg")
+            fi
+          done
+          echo "packages=${new[*]}" >> "$GITHUB_OUTPUT"
+
       - name: Push to nuget.org
+        if: steps.new.outputs.packages != ''
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          PACKAGES: ${{ steps.new.outputs.packages }}
         run: |
           if [ -z "$NUGET_API_KEY" ]; then
-            echo "::error::NUGET_API_KEY secret is not set"; exit 1
+            echo "::error::NUGET_API_KEY secret is not set (add it to the 'nuget' environment or the repository)"; exit 1
           fi
-          dotnet nuget push "packages/*.nupkg" \
-            --api-key "$NUGET_API_KEY" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+          for pkg in $PACKAGES; do
+            dotnet nuget push "$pkg" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
