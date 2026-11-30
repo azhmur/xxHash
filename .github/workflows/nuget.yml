@@ -10,6 +10,11 @@ name: Build and publish NuGet packages
 # Pull requests build, test and pack only (packages are uploaded as an artifact).
 on:
   workflow_dispatch:
+    inputs:
+      verify_login:
+        description: Log in to nuget.org via trusted publishing even if there is nothing to publish (checks the policy; pushes nothing new)
+        type: boolean
+        default: false
   pull_request:
     branches: [master]
   push:
@@ -101,7 +106,7 @@ jobs:
           echo "packages=${new[*]}" >> "$GITHUB_OUTPUT"
 
       - name: Check nuget.org user
-        if: steps.new.outputs.packages != ''
+        if: steps.new.outputs.packages != '' || inputs.verify_login
         env:
           NUGET_USER: ${{ secrets.NUGET_USER }}
         run: |
@@ -111,11 +116,21 @@ jobs:
 
       # Exchanges the job's OIDC token for a temporary API key, valid for one hour.
       - name: NuGet login (trusted publishing)
-        if: steps.new.outputs.packages != ''
+        if: steps.new.outputs.packages != '' || inputs.verify_login
         uses: NuGet/login@v1
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
+
+      - name: Verify temporary API key
+        if: inputs.verify_login
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          if [ -z "$NUGET_API_KEY" ]; then
+            echo "::error::NuGet login returned no API key"; exit 1
+          fi
+          echo "Trusted publishing login succeeded; received a temporary API key."
 
       - name: Push to nuget.org
         if: steps.new.outputs.packages != ''
