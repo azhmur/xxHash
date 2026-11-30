@@ -1,7 +1,8 @@
 name: Update native xxHash binaries
 
-# Rebuilds Native/xxhash.dll and Native/libxxhash.so from the external/xxHash submodule,
-# runs the managed-vs-native unit tests against the fresh binaries, and opens a PR with them.
+# Rebuilds Native/runtimes/<rid>/native/* from the external/xxHash submodule for win-x64, win-arm64,
+# linux-x64, linux-arm64, osx-x64 and osx-arm64, runs the unit tests on each platform against the
+# fresh binary, and opens a PR with them.
 on:
   workflow_dispatch:
   push:
@@ -16,16 +17,43 @@ permissions:
 jobs:
   build:
     strategy:
-      fail-fast: true
+      # Run every platform to the end, so one failure does not hide the others.
+      fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - rid: win-x64
+            os: windows-latest
+            arch: x64            # Visual Studio generator platform (-A)
             built: build/Release/xxhash.dll
-            target: xxhash.dll
-          - os: ubuntu-latest
+            file: xxhash.dll
+          - rid: win-arm64
+            os: windows-11-arm
+            arch: ARM64
+            built: build/Release/xxhash.dll
+            file: xxhash.dll
+          - rid: linux-x64
+            os: ubuntu-latest
+            arch: x86-64         # gcc -march baseline
             built: build/libxxhash.so
-            target: libxxhash.so
+            file: libxxhash.so
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+            arch: armv8-a
+            built: build/libxxhash.so
+            file: libxxhash.so
+          - rid: osx-x64
+            os: macos-15-intel
+            arch: x86_64         # CMAKE_OSX_ARCHITECTURES
+            built: build/libxxhash.dylib
+            file: libxxhash.dylib
+          - rid: osx-arm64
+            os: macos-latest
+            arch: arm64
+            built: build/libxxhash.dylib
+            file: libxxhash.dylib
     runs-on: ${{ matrix.os }}
+    env:
+      OUTPUT: Native/runtimes/${{ matrix.rid }}/native/${{ matrix.file }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,38 +62,54 @@ jobs:
       - name: Build xxHash shared library
         shell: bash
         run: |
-          # DISPATCH adds xxh_x86dispatch.c: the XXH3_*_dispatch exports pick
-          # AVX-512 / AVX2 / SSE2 at runtime, so the binary is safe on any x64 CPU.
-          # xxh_x86dispatch.c doesn't include its own header, so MSVC never marks the
-          # dispatch functions dllexport; export them explicitly via the linker.
-          # (GCC exports them anyway thanks to default symbol visibility.)
+          # DISPATCH adds xxh_x86dispatch.c on x86_64 only (CMake ignores it elsewhere): the
+          # XXH3_*_dispatch exports pick AVX-512 / AVX2 / SSE2 at runtime, so the x64 binaries are
+          # safe on any x64 CPU. Arm64 builds export the plain XXH3 functions, which use NEON
+          # (part of the AArch64 baseline); Native/Native.cs binds to whichever the platform has.
           #
           # Deterministic build: the output must depend only on the sources and toolchain,
           # not on the time or checkout path.
           LINKER_FLAGS=""
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            # Pin the baseline ISA. Dispatch only works if everything outside the
-            # *_avx2 / *_avx512 variants is plain SSE2; a toolchain whose default -march
-            # enables AVX would make the "SSE2" path and the dispatcher itself crash on
-            # older CPUs. The previous build had exactly that problem.
-            # -ffile-prefix-map strips the checkout path from __FILE__ and any debug info.
-            export CFLAGS="-march=x86-64 -mtune=generic -ffile-prefix-map=$PWD=."   # CMake seeds CMAKE_C_FLAGS from this
-            # Build ID is a hash of the output (deterministic); pin it rather than rely on distro defaults.
-            LINKER_FLAGS="-Wl,--build-id=sha1"
-            export SOURCE_DATE_EPOCH="$(git -C external/xxHash log -1 --format=%ct)"
-            gcc -Q --help=target | grep -E '^\s+-march=|^\s+-mavx2 ' || true
-          fi
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            # -Brepro: no timestamps in object files or the PE header / debug directory
-            # (the linker replaces them with a hash of the output).
-            export CFLAGS="-Brepro"
-            LINKER_FLAGS="-Brepro"
-            for f in XXH_featureTest \
-                     XXH3_64bits_dispatch XXH3_64bits_withSeed_dispatch XXH3_64bits_withSecret_dispatch XXH3_64bits_update_dispatch \
-                     XXH3_128bits_dispatch XXH3_128bits_withSeed_dispatch XXH3_128bits_withSecret_dispatch XXH3_128bits_update_dispatch; do
-              LINKER_FLAGS="$LINKER_FLAGS -EXPORT:$f"   # '-' instead of '/' avoids MSYS path conversion
-            done
-          fi
+          CMAKE_ARGS=()
+          case "$RUNNER_OS" in
+            Linux)
+              # Pin the baseline ISA. On x64, dispatch only works if everything outside the
+              # *_avx2 / *_avx512 variants is plain SSE2; a toolchain whose default -march
+              # enables AVX would make the "SSE2" path and the dispatcher itself crash on
+              # older CPUs. The previous build had exactly that problem.
+              # -ffile-prefix-map strips the checkout path from __FILE__ and any debug info.
+              export CFLAGS="-march=${{ matrix.arch }} -mtune=generic -ffile-prefix-map=$PWD=."   # CMake seeds CMAKE_C_FLAGS from this
+              # Build ID is a hash of the output (deterministic); pin it rather than rely on distro defaults.
+              LINKER_FLAGS="-Wl,--build-id=sha1"
+              export SOURCE_DATE_EPOCH="$(git -C external/xxHash log -1 --format=%ct)"
+              gcc -Q --help=target | grep -E '^\s+-march=|^\s+-mavx2 ' || true
+              ;;
+            Windows)
+              # -Brepro: no timestamps in object files or the PE header / debug directory
+              # (the linker replaces them with a hash of the output).
+              export CFLAGS="-Brepro"
+              LINKER_FLAGS="-Brepro"
+              CMAKE_ARGS+=(-A "${{ matrix.arch }}")
+              if [ "${{ matrix.arch }}" = "x64" ]; then
+                # xxh_x86dispatch.c doesn't include its own header, so MSVC never marks the
+                # dispatch functions dllexport; export them explicitly via the linker.
+                # (GCC and Clang export them anyway thanks to default symbol visibility.)
+                for f in XXH_featureTest \
+                         XXH3_64bits_dispatch XXH3_64bits_withSeed_dispatch XXH3_64bits_withSecret_dispatch XXH3_64bits_update_dispatch \
+                         XXH3_128bits_dispatch XXH3_128bits_withSeed_dispatch XXH3_128bits_withSecret_dispatch XXH3_128bits_update_dispatch; do
+                  LINKER_FLAGS="$LINKER_FLAGS -EXPORT:$f"   # '-' instead of '/' avoids MSYS path conversion
+                done
+              fi
+              ;;
+            macOS)
+              # Each architecture builds natively on its own runner: CMake enables DISPATCH from
+              # the host processor, so cross-compiling x86_64 on arm64 would silently drop it.
+              # Apple's linker derives LC_UUID from the output and stores no timestamps.
+              export CFLAGS="-ffile-prefix-map=$PWD=."
+              export ZERO_AR_DATE=1
+              CMAKE_ARGS+=(-DCMAKE_OSX_ARCHITECTURES="${{ matrix.arch }}" -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0)
+              ;;
+          esac
           build() {
             rm -rf build
             cmake -S external/xxHash/build/cmake -B build \
@@ -73,22 +117,33 @@ jobs:
               -DBUILD_SHARED_LIBS=ON \
               -DXXHASH_BUILD_XXHSUM=OFF \
               -DDISPATCH=ON \
-              "-DCMAKE_SHARED_LINKER_FLAGS=$LINKER_FLAGS"
+              "-DCMAKE_SHARED_LINKER_FLAGS=$LINKER_FLAGS" \
+              "${CMAKE_ARGS[@]}"
             cmake --build build --config Release
-            # On Linux libxxhash.so is a symlink chain; -L copies the real file.
+            # On Linux and macOS the library is a symlink chain; -L copies the real file.
+            mkdir -p "$(dirname "$1")"
             cp -L "${{ matrix.built }}" "$1"
           }
-          build "Native/${{ matrix.target }}"
+          build "$OUTPUT"
           # Reproducibility check: a clean rebuild must be byte-identical.
-          build "$RUNNER_TEMP/rebuild-${{ matrix.target }}"
-          sha256sum "Native/${{ matrix.target }}" "$RUNNER_TEMP/rebuild-${{ matrix.target }}"
-          cmp "Native/${{ matrix.target }}" "$RUNNER_TEMP/rebuild-${{ matrix.target }}" \
+          build "$RUNNER_TEMP/rebuild-${{ matrix.file }}"
+          cmake -E sha256sum "$OUTPUT" "$RUNNER_TEMP/rebuild-${{ matrix.file }}"
+          cmp "$OUTPUT" "$RUNNER_TEMP/rebuild-${{ matrix.file }}" \
             || { echo "::error::native build is not deterministic"; exit 1; }
 
-      - name: Verify ISA usage (no AVX outside *_avx2 / *_avx512 functions)
-        if: runner.os == 'Linux'
+      - name: Show architecture and exports
+        shell: bash
         run: |
-          objdump -d --no-show-raw-insn Native/libxxhash.so | awk '
+          case "$RUNNER_OS" in
+            Linux) file "$OUTPUT"; nm -D --defined-only "$OUTPUT" | grep -E ' XXH(3_64bits|_featureTest)' ;;
+            macOS) file "$OUTPUT"; nm -gU "$OUTPUT" | grep -E ' _XXH(3_64bits|_featureTest)' ;;
+            Windows) ls -l "$OUTPUT" ;;   # the unit tests below load every entry point
+          esac
+
+      - name: Verify ISA usage (no AVX outside *_avx2 / *_avx512 functions)
+        if: matrix.rid == 'linux-x64'
+        run: |
+          objdump -d --no-show-raw-insn "$OUTPUT" | awk '
             /^[0-9a-f]+ <.*>:$/ { fn = $2; next }
             fn !~ /avx2|avx512/ && $0 ~ /\t(v[a-z0-9]+)[ \t]/ { bad[fn]++ }
             fn ~ /avx2/   && $0 ~ /%ymm/ { avx2++ }
@@ -108,13 +163,15 @@ jobs:
             10.0.x
             11.0.x
 
+      # Native/Native.csproj copies this machine's runtimes/<rid>/native binary next to the tests.
+      # On Arm64 this also runs the managed NEON paths on real hardware.
       - name: Test managed vs native
         run: dotnet test UnitTests -c Release
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.target }}
-          path: Native/${{ matrix.target }}
+          name: ${{ matrix.rid }}
+          path: ${{ env.OUTPUT }}
           if-no-files-found: error
 
   pull-request:
@@ -128,10 +185,19 @@ jobs:
         with:
           submodules: true
 
+      # Each artifact (named after its RID) holds one file; put it back at runtimes/<rid>/native/.
       - uses: actions/download-artifact@v8
         with:
-          path: Native
-          merge-multiple: true
+          path: ${{ runner.temp }}/native
+
+      - name: Place binaries
+        run: |
+          for dir in "$RUNNER_TEMP"/native/*/; do
+            rid="$(basename "$dir")"
+            mkdir -p "Native/runtimes/$rid/native"
+            cp "$dir"* "Native/runtimes/$rid/native/"
+          done
+          ls -lR Native/runtimes
 
       - name: Read xxHash version
         id: version
@@ -143,14 +209,12 @@ jobs:
       - uses: peter-evans/create-pull-request@v8
         with:
           branch: update-native-binaries
-          add-paths: |
-            Native/xxhash.dll
-            Native/libxxhash.so
+          add-paths: Native/runtimes/**
           commit-message: Update native xxHash binaries to ${{ steps.version.outputs.tag }}
           title: Update native xxHash binaries to ${{ steps.version.outputs.tag }}
           body: |
-            Rebuilt `Native/xxhash.dll` (win-x64) and `Native/libxxhash.so` (linux-x64) from the
-            `external/xxHash` submodule at `${{ steps.version.outputs.tag }}`. Managed-vs-native unit
-            tests passed on both platforms against these binaries.
+            Rebuilt the native libraries under `Native/runtimes/` (win-x64, win-arm64, linux-x64,
+            linux-arm64, osx-x64, osx-arm64) from the `external/xxHash` submodule at
+            `${{ steps.version.outputs.tag }}`. Unit tests passed on each platform against its binary.
 
             🤖 Generated with [Claude Code](https://claude.com/claude-code)

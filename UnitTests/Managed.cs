@@ -14,6 +14,7 @@ public class ManagedvsNative
     public void NativeDispatchMatchesCpu()
     {
         int expected =
+            System.Runtime.Intrinsics.Arm.AdvSimd.IsSupported ? 4 :
             System.Runtime.Intrinsics.X86.Avx512F.IsSupported ? 3 :
             System.Runtime.Intrinsics.X86.Avx2.IsSupported ? 2 :
             System.Runtime.Intrinsics.X86.Sse2.IsSupported ? 1 : 0;

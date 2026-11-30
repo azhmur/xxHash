@@ -3,7 +3,7 @@ MS backed implementation (https://www.nuget.org/packages/System.IO.Hashing/) is 
 
 Nuget packets:
 
-https://www.nuget.org/packages/XXHash.Native/ (Windows-x64, Linux-x64 SSE2)
+https://www.nuget.org/packages/XXHash.Native/ (Windows, Linux and macOS on x64 and Arm64)
 
 https://www.nuget.org/packages/XXHash.Managed/
 
