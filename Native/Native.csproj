@@ -7,11 +7,21 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RootNamespace>XXHash.Native</RootNamespace>
     <AssemblyName>XXHash.Native</AssemblyName>
-    <Description>xxHash native libraries built for window-x64 and linux-x64</Description>
+    <Description>xxHash native libraries built for win-x64, win-arm64, linux-x64, linux-arm64, osx-x64 and osx-arm64</Description>
     <PackageTags>xxHash, xxHash3, xxHash64, xxHash32, xxHash3_128</PackageTags>
   </PropertyGroup>
+
+  <!-- Native binaries live at the same runtimes/<rid>/native/ paths they have in the package, where
+       the .NET host picks the one matching the app. They are built by .github/workflows/native-binaries.yml. -->
+  <PropertyGroup>
+    <NativeHostRid>$(NETCoreSdkPortableRuntimeIdentifier)</NativeHostRid>
+    <NativeHostRid Condition="'$(NativeHostRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</NativeHostRid>
+  </PropertyGroup>
+
   <ItemGroup>
-    <Content CopyToOutputDirectory="PreserveNewest" Include="xxhash.dll" Link="xxhash.dll" Pack="true" PackagePath="runtimes/win-x64/native/xxhash.dll" />
-    <Content CopyToOutputDirectory="PreserveNewest" Include="libxxhash.so" Link="libxxhash.so" Pack="true" PackagePath="runtimes/linux-x64/native/libxxhash.so" />
+    <Content Include="runtimes/**/native/*" Pack="true" PackagePath="runtimes/" />
+    <!-- Project references (tests, benchmarks) don't resolve runtimes/ folders, so also copy the
+         build machine's binary next to the assembly, where the default probing finds it. -->
+    <Content Update="runtimes/$(NativeHostRid)/native/*" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -38,7 +38,8 @@ jobs:
             10.0.x
             11.0.x
 
-      # Managed-vs-native tests run against the committed Native/libxxhash.so.
+      # Managed-vs-native tests run against the committed Native/runtimes/linux-x64/native/libxxhash.so;
+      # the package includes every runtimes/<rid>/native binary.
       - name: Test
         run: dotnet test UnitTests -c Release
 

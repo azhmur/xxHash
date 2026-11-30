@@ -6,10 +6,10 @@ namespace XXHash.Native;
 public static class XXHashNative
 {
     /// <summary>
-    /// Vector implementation the native XXH3 functions selected at runtime:
-    /// 0 = scalar, 1 = SSE2, 2 = AVX2, 3 = AVX-512.
+    /// Vector implementation the native XXH3 functions use: 0 = scalar, 1 = SSE2, 2 = AVX2, 3 = AVX-512
+    /// (selected at runtime on x64), 4 = NEON (Arm64).
     /// </summary>
-    public static int VectorImplementation => Native.XXH_featureTest();
+    public static int VectorImplementation => Native.VectorImplementation();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ulong XXHash3_64(ReadOnlySpan<byte> data)
