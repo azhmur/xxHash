@@ -48,7 +48,7 @@ public static unsafe partial class XXHash3
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    private static void AccumulateStripes<TAcc>(ref ulong accumulators, ref ulong stripesSoFar, ref byte input, nuint nbStripes, ref ulong secret, ref byte lastStripe)
+    internal static void AccumulateStripes<TAcc>(ref ulong accumulators, ref ulong stripesSoFar, ref byte input, nuint nbStripes, ref ulong secret, ref byte lastStripe)
         where TAcc : struct, IAccumulator<TAcc>
     {
         var acc = TAcc.Load(ref accumulators);
@@ -120,7 +120,7 @@ public static unsafe partial class XXHash3
         }
     }
 
-    private interface IAccumulator<TSelf> where TSelf : struct, IAccumulator<TSelf>
+    internal interface IAccumulator<TSelf> where TSelf : struct, IAccumulator<TSelf>
     {
         static abstract TSelf Load(ref ulong source);
 
@@ -139,7 +139,7 @@ public static unsafe partial class XXHash3
     // _MM_SHUFFLE(1, 0, 3, 2): swaps the two 64-bit lanes of each 128-bit lane.
     private const byte ShuffleSwap64 = 0b01_00_11_10;
 
-    private struct Avx512Accumulator : IAccumulator<Avx512Accumulator>
+    internal struct Avx512Accumulator : IAccumulator<Avx512Accumulator>
     {
         private Vector512<ulong> value;
 
@@ -174,7 +174,7 @@ public static unsafe partial class XXHash3
         }
     }
 
-    private struct Avx2Accumulator : IAccumulator<Avx2Accumulator>
+    internal struct Avx2Accumulator : IAccumulator<Avx2Accumulator>
     {
         private Vector256<ulong> low;
         private Vector256<ulong> high;
@@ -230,7 +230,7 @@ public static unsafe partial class XXHash3
         }
     }
 
-    private struct Vector128Accumulator : IAccumulator<Vector128Accumulator>
+    internal struct Vector128Accumulator : IAccumulator<Vector128Accumulator>
     {
         private Vector128<ulong> a0;
         private Vector128<ulong> a1;
@@ -323,7 +323,7 @@ public static unsafe partial class XXHash3
     }
 
     [InlineArray(8)]
-    private struct ScalarAccumulator : IAccumulator<ScalarAccumulator>
+    internal struct ScalarAccumulator : IAccumulator<ScalarAccumulator>
     {
         private ulong element0;
 
