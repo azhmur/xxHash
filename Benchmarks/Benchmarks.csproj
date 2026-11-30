@@ -6,7 +6,7 @@
     <Nullable>disable</Nullable>
     <RootNamespace>XXHash.Benchmarks</RootNamespace>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
-    <TargetFrameworks>net11.0</TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
   </PropertyGroup>
 
   <ItemGroup>
