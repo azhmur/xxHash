@@ -3,6 +3,10 @@ name: Build and publish NuGet packages
 # Packs XXHash.Managed and XXHash.Native and pushes them to nuget.org.
 # Versions come from <Version> in the .csproj files; a version that already exists on
 # nuget.org is skipped, so bumping <Version> and merging to master is what publishes a release.
+# Publishing uses nuget.org trusted publishing (no long-lived API key): the job exchanges its GitHub
+# OIDC token for a one-hour key. It needs a trusted publishing policy on nuget.org for owner
+# azhmur, repository xxHash, workflow file nuget.yml (environment: nuget, optional), and the
+# NUGET_USER secret set to the nuget.org profile name that owns the policy.
 # Pull requests build, test and pack only (packages are uploaded as an artifact).
 on:
   workflow_dispatch:
@@ -62,6 +66,8 @@ jobs:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     environment: nuget   # optional: add required reviewers to this environment to gate releases
+    permissions:
+      id-token: write    # GitHub OIDC token for nuget.org trusted publishing
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -73,7 +79,7 @@ jobs:
           dotnet-version: 10.0.x
 
       # Most pushes to master don't bump a <Version>, so only packages missing from nuget.org are
-      # pushed, and the API key is only required when there is one.
+      # pushed, and the job only logs in to nuget.org when there is one.
       - name: Find unpublished packages
         id: new
         run: |
@@ -94,15 +100,29 @@ jobs:
           done
           echo "packages=${new[*]}" >> "$GITHUB_OUTPUT"
 
+      - name: Check nuget.org user
+        if: steps.new.outputs.packages != ''
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error::NUGET_USER secret is not set (the nuget.org profile name that owns the trusted publishing policy)"; exit 1
+          fi
+
+      # Exchanges the job's OIDC token for a temporary API key, valid for one hour.
+      - name: NuGet login (trusted publishing)
+        if: steps.new.outputs.packages != ''
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Push to nuget.org
         if: steps.new.outputs.packages != ''
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
           PACKAGES: ${{ steps.new.outputs.packages }}
         run: |
-          if [ -z "$NUGET_API_KEY" ]; then
-            echo "::error::NUGET_API_KEY secret is not set (add it to the 'nuget' environment or the repository)"; exit 1
-          fi
           for pkg in $PACKAGES; do
             dotnet nuget push "$pkg" \
               --api-key "$NUGET_API_KEY" \
