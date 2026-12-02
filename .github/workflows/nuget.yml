@@ -72,7 +72,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: nuget   # optional: add required reviewers to this environment to gate releases
     permissions:
-      id-token: write    # GitHub OIDC token for nuget.org trusted publishing
+      contents: read
+      id-token: write      # GitHub OIDC token for nuget.org trusted publishing and for the attestation
+      attestations: write  # build provenance attestation of the published packages
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -98,12 +100,22 @@ jobs:
             index="$(curl -sS --fail-with-body "https://api.nuget.org/v3-flatcontainer/$lower_id/index.json" || true)"
             if grep -q "\"$lower_version\"" <<<"$index"; then
               echo "$id $version is already on nuget.org"
+              rm "$pkg"   # packages/ keeps only the packages to publish (and to attest)
             else
               echo "$id $version is new"
               new+=("$pkg")
             fi
           done
           echo "packages=${new[*]}" >> "$GITHUB_OUTPUT"
+
+      # Signed proof (Sigstore, keyless) that the packages were built by this workflow from this commit, for the
+      # packages about to be published, before they are. Verify one with:
+      #   gh attestation verify XXHash.Managed.<version>.nupkg --repo azhmur/xxHash
+      - name: Attest build provenance
+        if: steps.new.outputs.packages != ''
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: packages/*.nupkg
 
       - name: Check nuget.org user
         if: steps.new.outputs.packages != '' || inputs.verify_login
