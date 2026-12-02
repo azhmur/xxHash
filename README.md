@@ -206,9 +206,12 @@ dotnet test UnitTests -c Release
 runner, checks that a rebuild is byte-identical, runs the tests on every platform, and opens a PR with
 the results. Updating the `external/xxHash` submodule on master triggers it.
 
-**Releases:** bump `<Version>` in `Managed/Managed.csproj` or `Native/Native.csproj` and merge to master.
-The [NuGet workflow](https://github.com/azhmur/xxHash/blob/master/.github/workflows/nuget.yml) publishes only versions that aren't on nuget.org yet,
-through nuget.org trusted publishing.
+**Releases:** bump `<Version>` in `Managed/Managed.csproj` or `Native/Native.csproj`, merge to master, then
+push the release tag of that package: `managed-v<version>` (e.g. `managed-v1.7.2`) or `native-v<version>`
+(e.g. `native-v8.4.0.3`). The [NuGet workflow](https://github.com/azhmur/xxHash/blob/master/.github/workflows/nuget.yml)
+checks that the tag matches the package's `<Version>` and publishes it through nuget.org trusted publishing, with a
+GitHub build provenance attestation (`gh attestation verify <package>.nupkg --repo azhmur/xxHash`). Pushes to master
+only build, test and pack.
 
 ## Other implementations
 

@@ -1,13 +1,16 @@
 name: Build and publish NuGet packages
 
-# Packs XXHash.Managed and XXHash.Native and pushes them to nuget.org.
-# Versions come from <Version> in the .csproj files; a version that already exists on
-# nuget.org is skipped, so bumping <Version> and merging to master is what publishes a release.
+# Packs XXHash.Managed and XXHash.Native; a release tag publishes one of them to nuget.org.
+# Versions come from <Version> in the .csproj files. To release, bump <Version>, merge to master, then push
+# the tag of that package and version:
+#   managed-v<version>   XXHash.Managed (e.g. managed-v1.7.2)
+#   native-v<version>    XXHash.Native  (e.g. native-v8.4.0.3)
+# The tag's version must be the package's <Version>; a version already on nuget.org is not pushed again.
+# Pushes to master and pull requests only build, test and pack (packages are uploaded as an artifact).
 # Publishing uses nuget.org trusted publishing (no long-lived API key): the job exchanges its GitHub
 # OIDC token for a one-hour key. It needs a trusted publishing policy on nuget.org for owner
 # azhmur, repository xxHash, workflow file nuget.yml (environment: nuget, optional), and the
 # NUGET_USER secret set to the nuget.org profile name that owns the policy.
-# Pull requests build, test and pack only (packages are uploaded as an artifact).
 on:
   workflow_dispatch:
     inputs:
@@ -19,12 +22,15 @@ on:
     branches: [master]
   push:
     branches: [master]
-    paths:
+    paths:   # not evaluated for tags
       - Managed/**
       - Native/**
       - Directory.Build.props
       - README.md
       - .github/workflows/nuget.yml
+    tags:
+      - managed-v*
+      - native-v*
 
 permissions:
   contents: read
@@ -68,7 +74,8 @@ jobs:
 
   publish:
     needs: pack
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    # release tags publish ; a manual run can only check the nuget.org login (verify_login)
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.verify_login)
     runs-on: ubuntu-latest
     environment: nuget   # optional: add required reviewers to this environment to gate releases
     permissions:
@@ -85,28 +92,44 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # Most pushes to master don't bump a <Version>, so only packages missing from nuget.org are
-      # pushed, and the job only logs in to nuget.org when there is one.
-      - name: Find unpublished packages
+      # The tag names one package and version: only that package is kept (and published), and the tag must
+      # match its <Version>. A version already on nuget.org is not pushed again.
+      - name: Select the tagged package
         id: new
+        if: startsWith(github.ref, 'refs/tags/')
         run: |
-          new=()
+          case "$GITHUB_REF_NAME" in
+            managed-v?*) want_id=XXHash.Managed; want_version="${GITHUB_REF_NAME#managed-v}" ;;
+            native-v?*)  want_id=XXHash.Native;  want_version="${GITHUB_REF_NAME#native-v}" ;;
+            *) echo "::error::Unknown release tag $GITHUB_REF_NAME (expected managed-v<version> or native-v<version>)"; exit 1 ;;
+          esac
+          selected=""
+          packed=()
           for pkg in packages/*.nupkg; do
             nuspec="$(unzip -p "$pkg" '*.nuspec')"
             id="$(sed -n 's:.*<id>\(.*\)</id>.*:\1:p' <<<"$nuspec" | head -1)"
             version="$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' <<<"$nuspec" | head -1)"
-            lower_id="${id,,}"; lower_version="${version,,}"
-            # Flat container index: 200 with the version list, 404 if the package doesn't exist yet.
-            index="$(curl -sS --fail-with-body "https://api.nuget.org/v3-flatcontainer/$lower_id/index.json" || true)"
-            if grep -q "\"$lower_version\"" <<<"$index"; then
-              echo "$id $version is already on nuget.org"
-              rm "$pkg"   # packages/ keeps only the packages to publish (and to attest)
+            packed+=("$id $version")
+            if [ "${id,,}" = "${want_id,,}" ] && [ "${version,,}" = "${want_version,,}" ]; then
+              selected="$pkg"
             else
-              echo "$id $version is new"
-              new+=("$pkg")
+              rm "$pkg"   # packages/ keeps only the package to publish (and to attest)
             fi
           done
-          echo "packages=${new[*]}" >> "$GITHUB_OUTPUT"
+          if [ -z "$selected" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the packed version of $want_id (packed: ${packed[*]}). Set <Version> first."
+            exit 1
+          fi
+          # Flat container index: 200 with the version list, 404 if the package doesn't exist yet.
+          index="$(curl -sS --fail-with-body "https://api.nuget.org/v3-flatcontainer/${want_id,,}/index.json" || true)"
+          if grep -q "\"${want_version,,}\"" <<<"$index"; then
+            echo "::notice::$want_id $want_version is already on nuget.org; nothing to publish"
+            rm "$selected"
+            selected=""
+          else
+            echo "Publishing $want_id $want_version"
+          fi
+          echo "packages=$selected" >> "$GITHUB_OUTPUT"
 
       # Signed proof (Sigstore, keyless) that the packages were built by this workflow from this commit, for the
       # packages about to be published, before they are. Verify one with:
